@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HTMLスライド編集ツール</title>
+<style>
+  :root{
+    --ui-bg:#1e293b; --ui-bg2:#0f172a; --ui-panel:#273449;
+    --ui-border:#3b4a63; --ui-text:#e2e8f0; --ui-sub:#94a3b8;
+    --ui-accent:#2563eb; --ui-accent2:#1d4ed8;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;}
+  body{
+    font-family:"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+    background:var(--ui-bg2); color:var(--ui-text);
+    display:flex; flex-direction:column; height:100vh; overflow:hidden;
+  }
+  /* ===== ツールバー ===== */
+  .toolbar{
+    background:var(--ui-bg); border-bottom:1px solid var(--ui-border);
+    display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+    padding:6px 10px; flex-shrink:0;
+  }
+  .tb-group{display:flex; align-items:center; gap:4px; padding:0 6px;
+    border-right:1px solid var(--ui-border);}
+  .tb-group:last-child{border-right:none;}
+  .tb-label{font-size:11px; color:var(--ui-sub); margin-right:2px;}
+  button.tb, .filelabel{
+    background:var(--ui-panel); color:var(--ui-text); border:1px solid var(--ui-border);
+    border-radius:5px; padding:5px 9px; font-size:13px; cursor:pointer; line-height:1;
+    display:inline-flex; align-items:center; gap:4px;
+  }
+  button.tb:hover,.filelabel:hover{background:#33425c;}
+  button.tb:active{transform:translateY(1px);}
+  button.tb.primary{background:var(--ui-accent); border-color:var(--ui-accent2);}
+  button.tb.primary:hover{background:var(--ui-accent2);}
+  button.tb.on{background:var(--ui-accent); border-color:var(--ui-accent2);}
+  button.tb:disabled{opacity:.4; cursor:not-allowed;}
+  select.tb, input.tb{
+    background:var(--ui-panel); color:var(--ui-text); border:1px solid var(--ui-border);
+    border-radius:5px; padding:4px 6px; font-size:13px;
+  }
+  input.tb[type=number]{width:56px;}
+  input[type=color].tb{padding:2px; width:34px; height:30px;}
+  /* ===== 本体レイアウト ===== */
+  .main{flex:1; display:flex; min-height:0;}
+  .sidebar{
+    width:188px; background:var(--ui-bg); border-right:1px solid var(--ui-border);
+    display:flex; flex-direction:column; flex-shrink:0;
+  }
+  .sidebar-head{padding:8px 10px; font-size:12px; color:var(--ui-sub);
+    border-bottom:1px solid var(--ui-border); display:flex; justify-content:space-between; align-items:center;}
+  .thumbs{flex:1; overflow-y:auto; padding:8px;}
+  .thumb{
+    position:relative; margin-bottom:8px; border:2px solid transparent;
+    border-radius:6px; cursor:pointer; background:#fff; overflow:hidden;
+  }
+  .thumb.active{border-color:var(--ui-accent);}
+  .thumb .tnum{
+    position:absolute; top:2px; left:4px; font-size:11px; font-weight:700;
+    color:#0f172a; background:rgba(255,255,255,.8); border-radius:3px; padding:0 4px; z-index:2;
+  }
+  .thumb.dragover{outline:2px dashed var(--ui-accent); outline-offset:-2px;}
+  .thumb-host{width:100%; display:block;}
+  .stage{
+    flex:1; display:flex; align-items:center; justify-content:center;
+    background:#0b1220; position:relative; overflow:hidden; min-width:0;
+  }
+  #frameWrap{
+    width:1280px; height:720px; transform-origin:center center;
+    box-shadow:0 20px 50px rgba(0,0,0,.5); border-radius:8px; overflow:hidden; background:#fff;
+  }
+  #frame{width:1280px; height:720px; border:0; display:block;}
+  .empty-hint{
+    position:absolute; inset:0; display:flex; flex-direction:column; gap:10px;
+    align-items:center; justify-content:center; color:var(--ui-sub); pointer-events:none;
+    text-align:center; padding:20px;
+  }
+  .empty-hint b{color:var(--ui-text); font-size:18px;}
+  .stage.drag-over{outline:3px dashed var(--ui-accent); outline-offset:-12px;}
+  .statusbar{
+    flex-shrink:0; background:var(--ui-bg); border-top:1px solid var(--ui-border);
+    padding:4px 12px; font-size:12px; color:var(--ui-sub); display:flex; gap:16px;
+  }
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+
+<!-- ===== ツールバー ===== -->
+<div class="toolbar">
+  <div class="tb-group">
+    <label class="filelabel" title="既存のスライドHTMLを開く">📂 開く
+      <input type="file" id="fileInput" accept=".html,.htm" class="hidden">
+    </label>
+    <button class="tb primary" id="saveBtn" disabled>💾 HTML保存</button>
+    <button class="tb" id="pdfBtn" disabled>🖨 PDF出力</button>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">履歴</span>
+    <button class="tb" id="undoBtn" disabled title="元に戻す">↶ 戻す</button>
+    <button class="tb" id="redoBtn" disabled title="やり直し">↷ やり直し</button>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">スライド</span>
+    <button class="tb" id="addBtn" disabled title="新しいスライドを追加">＋追加</button>
+    <button class="tb" id="dupBtn" disabled title="現在のスライドを複製">⧉複製</button>
+    <button class="tb" id="delBtn" disabled title="現在のスライドを削除">🗑削除</button>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">文字</span>
+    <button class="tb" id="fsDown" disabled title="文字を小さく">A−</button>
+    <input class="tb" type="number" id="fsInput" min="8" max="200" disabled title="フォントサイズ(px)">
+    <button class="tb" id="fsUp" disabled title="文字を大きく">A＋</button>
+    <button class="tb" id="boldBtn" disabled title="太字"><b>B</b></button>
+    <button class="tb" id="italicBtn" disabled title="斜体"><i>I</i></button>
+    <button class="tb" id="underBtn" disabled title="下線"><u>U</u></button>
+    <button class="tb" id="strikeBtn" disabled title="取り消し線"><s>S</s></button>
+    <input type="color" class="tb" id="colorInput" value="#334155" disabled title="文字色">
+    <button class="tb" id="hlBtn" disabled title="強調(アクセント色)">強調</button>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">配置</span>
+    <button class="tb" id="alignL" disabled title="左揃え">⬅</button>
+    <button class="tb" id="alignC" disabled title="中央揃え">↔</button>
+    <button class="tb" id="alignR" disabled title="右揃え">➡</button>
+    <select class="tb" id="fontFamily" disabled title="フォント">
+      <option value="">フォント</option>
+      <option value='"Noto Sans JP",sans-serif'>ゴシック</option>
+      <option value='"Hiragino Mincho ProN","Yu Mincho",serif'>明朝</option>
+      <option value='"Yu Gothic",sans-serif'>游ゴシック</option>
+      <option value='Arial,sans-serif'>Arial</option>
+      <option value='"Courier New",monospace'>等幅</option>
+    </select>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">挿入</span>
+    <label class="filelabel" title="画像を挿入／差し替え">🖼画像
+      <input type="file" id="imgInput" accept="image/*" class="hidden">
+    </label>
+    <button class="tb" id="shapeRect" disabled title="四角">▭</button>
+    <button class="tb" id="shapeCircle" disabled title="円">◯</button>
+    <button class="tb" id="shapeLine" disabled title="線">／</button>
+    <button class="tb" id="shapeArrow" disabled title="矢印">➔</button>
+    <button class="tb" id="iconBtn" disabled title="アイコン">★</button>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">選択パーツ</span>
+    <input type="color" class="tb" id="shapeColor" value="#0e2d5e" disabled title="図形の色">
+    <button class="tb" id="copyEl" disabled title="選択パーツをコピー">⧉コピー</button>
+    <button class="tb" id="frontBtn" disabled title="前面へ">前面</button>
+    <button class="tb" id="backBtn" disabled title="背面へ">背面</button>
+    <button class="tb" id="deleteEl" disabled title="選択パーツを削除">🗑削除</button>
+  </div>
+
+  <div class="tb-group">
+    <span class="tb-label">テーマ</span>
+    <select class="tb" id="themeSel" disabled title="配色テーマ">
+      <option value="">そのまま</option>
+      <option value="corporate_navy">ネイビー</option>
+      <option value="minimal_indigo">インディゴ</option>
+      <option value="fresh_emerald">エメラルド</option>
+      <option value="warm_rose">ローズ</option>
+      <option value="ocean_teal">ティール</option>
+      <option value="midnight_gold">ゴールド</option>
+    </select>
+  </div>
+</div>
+
+<!-- ===== 本体 ===== -->
+<div class="main">
+  <div class="sidebar">
+    <div class="sidebar-head"><span>スライド一覧</span><span id="slideCount">0</span></div>
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+  <div class="stage" id="stage">
+    <div id="frameWrap" class="hidden"><iframe id="frame"></iframe></div>
+    <div class="empty-hint" id="emptyHint">
+      <b>スライドHTMLを開いてください</b>
+      <span>「📂開く」を押すか、ここにHTMLファイルをドラッグ&ドロップ</span>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <span id="statusMsg">準備完了 — slide-gen で作成したHTMLを開いてください</span>
+  <span id="selInfo"></span>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   HTMLスライド編集ツール（テンプレート維持型・素のJS・依存なし）
+   ============================================================ */
+
+// ----- テーマ定義（html_builder.py の THEMES と同じ） -----
+const THEMES = {
+  corporate_navy:{"--primary":"#0e2d5e","--primary-dark":"#071936","--accent":"#e65100","--bg-body":"#0f172a","--slide-bg":"linear-gradient(135deg,#ffffff 0%,#f8fafc 50%,#f1f5f9 100%)","--surface":"#f8fafc","--surface-accent":"#fff7ed","--text":"#334155","--text-sub":"#64748b","--border":"#e2e8f0"},
+  minimal_indigo:{"--primary":"#312e81","--primary-dark":"#1e1b4b","--accent":"#0891b2","--bg-body":"#1e1b4b","--slide-bg":"linear-gradient(135deg,#ffffff 0%,#f5f3ff 50%,#ede9fe 100%)","--surface":"#f5f3ff","--surface-accent":"#ecfeff","--text":"#27272a","--text-sub":"#6b7280","--border":"#ddd6fe"},
+  fresh_emerald:{"--primary":"#065f46","--primary-dark":"#064e3b","--accent":"#d97706","--bg-body":"#022c22","--slide-bg":"linear-gradient(135deg,#ffffff 0%,#f0fdf4 50%,#dcfce7 100%)","--surface":"#f0fdf4","--surface-accent":"#fefce8","--text":"#1c1917","--text-sub":"#52525b","--border":"#bbf7d0"},
+  warm_rose:{"--primary":"#881337","--primary-dark":"#9f1239","--accent":"#d97706","--bg-body":"#4c0519","--slide-bg":"linear-gradient(135deg,#fff1f2 0%,#fce7f3 50%,#ffe4e6 100%)","--surface":"#fce7f3","--surface-accent":"#fef3c7","--text":"#27272a","--text-sub":"#71717a","--border":"#fecdd3"},
+  ocean_teal:{"--primary":"#134e4a","--primary-dark":"#0f3d39","--accent":"#2563eb","--bg-body":"#042f2e","--slide-bg":"linear-gradient(135deg,#ffffff 0%,#f0fdfa 50%,#ccfbf1 100%)","--surface":"#f0fdfa","--surface-accent":"#eff6ff","--text":"#1c1917","--text-sub":"#52525b","--border":"#99f6e4"},
+  midnight_gold:{"--primary":"#292524","--primary-dark":"#1c1917","--accent":"#b45309","--bg-body":"#0c0a09","--slide-bg":"linear-gradient(135deg,#fafaf9 0%,#f5f5f4 50%,#e7e5e4 100%)","--surface":"#f5f5f4","--surface-accent":"#fef3c7","--text":"#292524","--text-sub":"#57534e","--border":"#d6d3d1"}
+};
+
+// ----- 挿入用アイコン（既存SVGの一部を流用） -----
+const ICONS = {
+  "チェック":'<svg viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  "電球":'<svg viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="18" x2="15" y2="18"/><line x1="10" y1="22" x2="14" y2="22"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>',
+  "警告":'<svg viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  "グラフ":'<svg viewBox="0 0 24 24" fill="none" stroke="#0e2d5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>',
+  "人":'<svg viewBox="0 0 24 24" fill="none" stroke="#0e2d5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  "時計":'<svg viewBox="0 0 24 24" fill="none" stroke="#0e2d5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  "盾":'<svg viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  "稲妻":'<svg viewBox="0 0 24 24" fill="none" stroke="#e65100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>'
+};
+
+// クリックでテキスト編集できる要素
+const TEXT_SEL = '.slide-title,.header,.cover-title,.cover-sub,.cover-author,.list-text,'
+  + '.card-title,.card-desc,.card-num,.diagram-title,.diagram-desc,.text-block,'
+  + 'td,th,.footer-msg,.footer-page,.sub-text,.diagram-icon-wrapper~.diagram-title';
+
+// 編集中だけ iframe に注入するスタイル（保存時に除去）
+const EDITOR_STYLE = `
+  *[contenteditable="true"]{outline:1px dashed rgba(37,99,235,.6); cursor:text;}
+  .__sel{outline:2px solid #2563eb !important; outline-offset:1px;}
+  .slides{transition:none !important;}
+  .inserted-media{cursor:move;}
+  .__handle{position:absolute; width:12px; height:12px; background:#2563eb;
+    border:2px solid #fff; border-radius:50%; z-index:9999;
+    user-select:none; -webkit-user-select:none;}
+  .__handle.nw{left:-6px; top:-6px; cursor:nwse-resize;}
+  .__handle.ne{right:-6px; top:-6px; cursor:nesw-resize;}
+  .__handle.sw{left:-6px; bottom:-6px; cursor:nesw-resize;}
+  .__handle.se,.__handle.br{right:-6px; bottom:-6px; cursor:nwse-resize;}
+  .__handle.n{left:50%; top:-6px; transform:translateX(-50%); cursor:ns-resize;}
+  .__handle.s{left:50%; bottom:-6px; transform:translateX(-50%); cursor:ns-resize;}
+  .__handle.w{top:50%; left:-6px; transform:translateY(-50%); cursor:ew-resize;}
+  .__handle.e{top:50%; right:-6px; transform:translateY(-50%); cursor:ew-resize;}
+  .__movehandle{position:absolute; left:50%; top:-28px; transform:translateX(-50%);
+    width:26px; height:22px; background:#2563eb; border:2px solid #fff; border-radius:5px;
+    z-index:10000; cursor:move; display:flex; align-items:center; justify-content:center;
+    user-select:none; -webkit-user-select:none;}
+  .__movehandle svg{width:14px; height:14px; display:block; pointer-events:none;}
+  @media screen{ .__printonly{display:none;} }
+`;
+
+// ----- 状態 -----
+let frame, fdoc, fwin, slidesEl;
+let slides = [];          // live .slide ノード配列
+let current = 0;          // 表示中スライド index
+let selEl = null;         // 選択中の要素
+let selType = null;       // 'text' | 'image' | 'media'
+let deckTitle = "スライド";
+let savedRange = null;    // 文字選択の保持
+// ----- 履歴（元に戻す／やり直し） -----
+let undoStack = [], redoStack = [], lastState = null, inputTimer = null;
+
+// ----- DOM参照 -----
+const $ = id => document.getElementById(id);
+const stage = $('stage'), frameWrap = $('frameWrap'), emptyHint = $('emptyHint');
+const thumbsEl = $('thumbs');
+
+function status(msg){ $('statusMsg').textContent = msg; }
+
+/* ============================================================
+   ファイル読込
+   ============================================================ */
+$('fileInput').addEventListener('change', e=>{
+  const f = e.target.files[0]; if(f) readFile(f);
+  e.target.value = '';
+});
+function readFile(file){
+  if(!/\.html?$/i.test(file.name)){ alert('HTMLファイルを選んでください'); return; }
+  const r = new FileReader();
+  r.onload = ()=> loadDeck(r.result, file.name);
+  r.readAsText(file, 'utf-8');
+}
+// ドラッグ&ドロップ
+['dragenter','dragover'].forEach(ev=>stage.addEventListener(ev,e=>{
+  e.preventDefault(); stage.classList.add('drag-over');
+}));
+['dragleave','drop'].forEach(ev=>stage.addEventListener(ev,e=>{
+  e.preventDefault(); if(ev==='drop'||e.target===stage) stage.classList.remove('drag-over');
+}));
+stage.addEventListener('drop', e=>{
+  const f = e.dataTransfer.files[0]; if(f) readFile(f);
+});
+
+/* ============================================================
+   デッキを iframe にロード
+   ============================================================ */
+function loadDeck(html, name){
+  frameWrap.classList.remove('hidden');
+  emptyHint.classList.add('hidden');
+  frame = $('frame');
+  frame.onload = ()=> initDeck(name);
+  frame.srcdoc = html;
+}
+
+function initDeck(name){
+  fdoc = frame.contentDocument; fwin = frame.contentWindow;
+  slidesEl = fdoc.getElementById('slideEmitter');
+  if(!slidesEl){
+    alert('このHTMLは slide-gen 形式のスライドではないようです（.slides が見つかりません）。');
+    return;
+  }
+  // デッキ自身のページ送りスクリプトを無効化するため、編集用スタイルを注入
+  let st = fdoc.getElementById('__editorStyle');
+  if(!st){ st = fdoc.createElement('style'); st.id='__editorStyle'; fdoc.head.appendChild(st); }
+  st.textContent = EDITOR_STYLE;
+
+  // タイトル取得
+  const h = fdoc.querySelector('.header');
+  deckTitle = (fdoc.title || (h && h.textContent) || 'スライド').trim();
+
+  refreshSlides();
+  current = 0;
+  selectSlide(0);
+
+  // クリック選択ハンドラ
+  fdoc.addEventListener('mousedown', onFrameMouseDown, true);
+  fdoc.addEventListener('click', onFrameClick, true);
+  fdoc.addEventListener('input', onFrameInput, true);   // 文字編集を履歴に反映
+
+  enableUI(true);
+  resetHistory();                                       // 履歴を初期化
+  status(`読込完了: ${name||''}  （${slides.length}枚）`);
+}
+
+function refreshSlides(){
+  slides = [...slidesEl.querySelectorAll(':scope > .slide')];
+  $('slideCount').textContent = slides.length;
+  buildThumbs();
+}
+
+/* ============================================================
+   スライド表示 / サムネイル
+   ============================================================ */
+function showSlide(i){
+  if(i<0) i=0; if(i>slides.length-1) i=slides.length-1;
+  current = i;
+  slidesEl.style.transform = `translateX(${-i*100}%)`;
+  // ナビ counter も合わせる
+  const c = fdoc.getElementById('slideCounter');
+  if(c) c.textContent = `${i+1} / ${slides.length}`;
+  [...thumbsEl.children].forEach((t,idx)=>t.classList.toggle('active', idx===i));
+  $('selInfo').textContent = `スライド ${i+1}/${slides.length}`;
+}
+function selectSlide(i){ clearSelection(); showSlide(i); }
+
+function buildThumbs(){
+  thumbsEl.innerHTML = '';
+  const styleText = getDeckStyleText();
+  slides.forEach((sl, idx)=>{
+    const t = document.createElement('div');
+    t.className = 'thumb'; t.draggable = true; t.dataset.idx = idx;
+    t.innerHTML = `<span class="tnum">${idx+1}</span><div class="thumb-host"></div>`;
+    const host = t.querySelector('.thumb-host');
+    // shadow DOM でデッキCSSを隔離してミニ描画
+    const sh = host.attachShadow({mode:'open'});
+    const scale = 168/1280;
+    sh.innerHTML = `<style>${styleText}
+      :host{all:initial; display:block;}
+      .wrap{width:1280px; height:720px; transform:scale(${scale});
+        transform-origin:top left;}
+      .wrap .slide{min-width:1280px;}
+    </style><div class="wrap">${sl.outerHTML}</div>`;
+    host.style.height = (720*scale)+'px';
+    t.addEventListener('click', ()=>selectSlide(idx));
+    addThumbDnD(t);
+    thumbsEl.appendChild(t);
+  });
+  [...thumbsEl.children].forEach((t,idx)=>t.classList.toggle('active', idx===current));
+}
+function getDeckStyleText(){
+  // デッキの <style> をすべて連結（編集用スタイルは除外）
+  return [...fdoc.querySelectorAll('style')]
+    .filter(s=>s.id!=='__editorStyle')
+    .map(s=>s.textContent).join('\n');
+}
+
+// サムネのドラッグ並び替え
+let dragIdx = null;
+function addThumbDnD(t){
+  t.addEventListener('dragstart', e=>{ dragIdx = +t.dataset.idx; e.dataTransfer.effectAllowed='move'; });
+  t.addEventListener('dragover', e=>{ e.preventDefault(); t.classList.add('dragover'); });
+  t.addEventListener('dragleave', ()=> t.classList.remove('dragover'));
+  t.addEventListener('drop', e=>{
+    e.preventDefault(); t.classList.remove('dragover');
+    const to = +t.dataset.idx;
+    if(dragIdx===null || dragIdx===to) return;
+    moveSlide(dragIdx, to); dragIdx = null;
+  });
+}
+function moveSlide(from, to){
+  flushInput();
+  const node = slides[from];
+  if(to>=slides.length-1) slidesEl.appendChild(node);
+  else{
+    const ref = slides[to + (to>from?1:0)];
+    slidesEl.insertBefore(node, ref);
+  }
+  refreshSlides();
+  selectSlide(to);
+  commit();
+  status(`スライドを ${from+1} → ${to+1} に移動`);
+}
+
+/* ============================================================
+   スライド管理（追加・複製・削除）
+   ============================================================ */
+function blankSlide(){
+  const div = fdoc.createElement('div');
+  div.className = 'slide';
+  div.innerHTML = `
+    <div class="slide-top-bar"></div>
+    <div class="header">${escapeHtml(deckTitle)}</div>
+    <div class="slide-title">新しいスライド</div>
+    <div class="slide-body"><div class="text-block">ここに内容を入力</div></div>
+    <div class="slide-footer">
+      <span class="footer-msg">メッセージを入力</span>
+      <span class="footer-page">01 / 01</span>
+    </div>`;
+  return div;
+}
+$('addBtn').onclick = ()=>{
+  flushInput();
+  const n = blankSlide();
+  const ref = slides[current];
+  if(ref && ref.nextSibling) slidesEl.insertBefore(n, ref.nextSibling);
+  else slidesEl.appendChild(n);
+  refreshSlides(); selectSlide(current+1);
+  commit();
+  status('スライドを追加しました');
+};
+$('dupBtn').onclick = ()=>{
+  if(!slides.length) return;
+  flushInput();
+  const clone = slides[current].cloneNode(true);
+  const ref = slides[current];
+  if(ref.nextSibling) slidesEl.insertBefore(clone, ref.nextSibling);
+  else slidesEl.appendChild(clone);
+  refreshSlides(); selectSlide(current+1);
+  commit();
+  status('スライドを複製しました');
+};
+$('delBtn').onclick = ()=>{
+  if(slides.length<=1){ alert('最後の1枚は削除できません'); return; }
+  if(!confirm(`スライド ${current+1} を削除しますか？`)) return;
+  flushInput();
+  slides[current].remove();
+  refreshSlides();
+  selectSlide(Math.min(current, slides.length-1));
+  commit();
+  status('スライドを削除しました');
+};
+
+/* ============================================================
+   要素選択
+   ============================================================ */
+function onFrameMouseDown(e){
+  // テキスト選択（範囲）の保持用。ハンドル/メディア操作は別途。
+}
+function onFrameClick(e){
+  if(e.target.closest('.__handle,.__movehandle')) return;   // ハンドル/移動操作は選択を変えない
+  const media = e.target.closest('.inserted-media');
+  if(media){ selectMedia(media); e.preventDefault(); return; }
+  const img = e.target.tagName==='IMG' ? e.target : null;
+  if(img){ selectImage(img); e.preventDefault(); return; }
+  const txt = e.target.closest(TEXT_SEL);
+  if(txt){ selectText(txt, e); return; }
+  clearSelection();
+}
+
+function setSelClass(el){
+  fdoc.querySelectorAll('.__sel').forEach(n=>n.classList.remove('__sel'));
+  if(el) el.classList.add('__sel');
+}
+function clearSelection(){
+  if(selEl && selType==='text') selEl.removeAttribute('contenteditable');
+  removeHandles();
+  setSelClass(null);
+  selEl=null; selType=null;
+  updateToolbarState();
+  $('selInfo').textContent = `スライド ${current+1}/${slides.length}`;
+}
+
+function selectText(el, e){
+  if(selEl===el){ return; } // 既に編集中ならキャレットを維持
+  if(selEl && selType==='text') selEl.removeAttribute('contenteditable');
+  removeHandles();
+  selEl = el; selType='text';
+  el.setAttribute('contenteditable','true');
+  setSelClass(el);
+  el.focus();
+  addHandles(el);
+  updateToolbarState();
+  $('selInfo').textContent = '文字を編集中（角ドラッグで枠サイズ変更）';
+}
+function selectImage(img){
+  clearEditable();
+  selEl = img; selType='image';
+  setSelClass(img);
+  addHandles(img);
+  updateToolbarState();
+  $('selInfo').textContent = '画像を選択中（角ドラッグでサイズ変更）';
+}
+function selectMedia(el){
+  clearEditable();
+  selEl = el; selType='media';
+  setSelClass(el);
+  addHandles(el);
+  updateToolbarState();
+  $('selInfo').textContent = '図形／挿入要素を選択中（角ドラッグでサイズ変更）';
+}
+function clearEditable(){
+  if(selEl && selType==='text') selEl.removeAttribute('contenteditable');
+  removeHandles(); setSelClass(null);
+}
+// 要素の種類を判定して適切な選択を行う（コピー後の再選択などで使用）
+function selectAny(el){
+  if(el.tagName==='IMG') selectImage(el);
+  else if(el.matches('.inserted-media')) selectMedia(el);
+  else if(el.matches(TEXT_SEL)) selectText(el, null);
+  else selectMedia(el);
+}
+
+/* ============================================================
+   文字書式
+   ============================================================ */
+function withSelection(fn){
+  // iframe にフォーカスを戻し、テキスト選択が無ければ要素全体を選択
+  fwin.focus();
+  const sel = fwin.getSelection();
+  if(selType==='text' && selEl){
+    if(sel.isCollapsed || !selEl.contains(sel.anchorNode)){
+      const r = fdoc.createRange(); r.selectNodeContents(selEl);
+      sel.removeAllRanges(); sel.addRange(r);
+    }
+  }
+  fn();
+}
+function exec(cmd, val){ withSelection(()=> fdoc.execCommand(cmd, false, val||null)); }
+
+// 書式ボタンは mousedown で preventDefault → iframe選択を保持
+function fmtBtn(id, fn){
+  const b = $(id);
+  b.addEventListener('mousedown', e=>e.preventDefault());
+  b.addEventListener('click', e=>{ if(selType!=='text') return; fn(); });
+}
+fmtBtn('boldBtn', ()=>exec('bold'));
+fmtBtn('italicBtn', ()=>exec('italic'));
+fmtBtn('underBtn', ()=>exec('underline'));
+fmtBtn('strikeBtn', ()=>exec('strikeThrough'));
+fmtBtn('hlBtn', ()=>{
+  withSelection(()=>{
+    const sel = fwin.getSelection();
+    const txt = sel.toString();
+    if(!txt){ return; }
+    const span = `<span class="hl">${escapeHtml(txt)}</span>`;
+    fdoc.execCommand('insertHTML', false, span);
+  });
+});
+$('colorInput').addEventListener('input', e=>{
+  if(selType!=='text') return;
+  exec('foreColor', e.target.value);
+});
+
+// フォントサイズ
+function getFs(el){ return parseFloat(fwin.getComputedStyle(el).fontSize)||0; }
+function setFs(px){
+  if(selType==='text' && selEl){ selEl.style.fontSize = px+'px'; $('fsInput').value = Math.round(px); commit(); }
+}
+$('fsUp').onclick = ()=>{ if(selType==='text') setFs(getFs(selEl)+2); };
+$('fsDown').onclick = ()=>{ if(selType==='text') setFs(Math.max(8,getFs(selEl)-2)); };
+$('fsInput').addEventListener('change', e=>{
+  const v = parseFloat(e.target.value); if(selType==='text' && v) setFs(v);
+});
+
+// 配置
+function setAlign(a){ if(selType==='text' && selEl){ selEl.style.textAlign = a; commit(); } }
+$('alignL').onclick=()=>setAlign('left');
+$('alignC').onclick=()=>setAlign('center');
+$('alignR').onclick=()=>setAlign('right');
+
+// フォント
+$('fontFamily').addEventListener('change', e=>{
+  if(selType==='text' && selEl && e.target.value){ selEl.style.fontFamily = e.target.value; commit(); }
+});
+
+/* ============================================================
+   画像
+   ============================================================ */
+$('imgInput').addEventListener('change', e=>{
+  const f = e.target.files[0]; e.target.value='';
+  if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=> insertOrReplaceImage(r.result);
+  r.readAsDataURL(f);
+});
+function insertOrReplaceImage(dataUrl){
+  flushInput();
+  if(selType==='image' && selEl){
+    selEl.src = dataUrl;            // 差し替え
+    commit();
+    status('画像を差し替えました');
+    return;
+  }
+  // 新規挿入：選択スライドに絶対配置で追加
+  const img = fdoc.createElement('img');
+  img.src = dataUrl;
+  img.className = 'inserted-media';
+  Object.assign(img.style,{position:'absolute', left:'480px', top:'250px',
+    width:'320px', height:'auto', zIndex:'50'});
+  slides[current].appendChild(img);
+  selectImage(img);
+  commit();
+  status('画像を挿入しました（ドラッグで移動・角でリサイズ）');
+}
+
+/* ============================================================
+   図形・アイコン
+   ============================================================ */
+function placeMedia(el){
+  flushInput();
+  el.classList.add('inserted-media');
+  el.style.position='absolute'; el.style.left='540px'; el.style.top='300px'; el.style.zIndex='50';
+  slides[current].appendChild(el);
+  selectMedia(el);
+  commit();
+}
+$('shapeRect').onclick = ()=>{
+  const d = fdoc.createElement('div');
+  Object.assign(d.style,{width:'200px',height:'120px',background:'#0e2d5e',borderRadius:'8px'});
+  placeMedia(d); status('四角を挿入しました');
+};
+$('shapeCircle').onclick = ()=>{
+  const d = fdoc.createElement('div');
+  Object.assign(d.style,{width:'140px',height:'140px',background:'#0e2d5e',borderRadius:'50%'});
+  placeMedia(d); status('円を挿入しました');
+};
+$('shapeLine').onclick = ()=>{
+  const d = fdoc.createElement('div');
+  Object.assign(d.style,{width:'240px',height:'4px',background:'#0e2d5e'});
+  placeMedia(d); status('線を挿入しました');
+};
+$('shapeArrow').onclick = ()=>{
+  const span = fdoc.createElement('span');
+  span.innerHTML = `<svg viewBox="0 0 100 24" style="width:100%;height:100%;display:block">
+    <line x1="2" y1="12" x2="86" y2="12" stroke="#0e2d5e" stroke-width="4"/>
+    <polygon points="86,4 98,12 86,20" fill="#0e2d5e"/></svg>`;
+  Object.assign(span.style,{width:'220px',height:'40px',display:'block'});
+  placeMedia(span); status('矢印を挿入しました');
+};
+$('iconBtn').onclick = ()=>{
+  const keys = Object.keys(ICONS);
+  const choice = prompt('挿入するアイコン名を入力:\n'+keys.join(' / '), keys[0]);
+  if(!choice || !ICONS[choice]) return;
+  const span = fdoc.createElement('span');
+  span.innerHTML = ICONS[choice];
+  const svg = span.querySelector('svg');
+  if(svg){ svg.style.width='100%'; svg.style.height='100%'; svg.style.display='block'; }
+  Object.assign(span.style,{width:'90px',height:'90px',display:'block'});
+  placeMedia(span); status(`アイコン「${choice}」を挿入しました`);
+};
+
+// 図形の色
+$('shapeColor').addEventListener('input', e=>{
+  const c = e.target.value;
+  if(selType==='media' && selEl){
+    const svg = selEl.querySelector('svg');
+    if(svg){ svg.querySelectorAll('[stroke]').forEach(n=>n.setAttribute('stroke',c));
+             svg.querySelectorAll('[fill]:not([fill="none"])').forEach(n=>n.setAttribute('fill',c)); }
+    else selEl.style.background = c;
+    commit();
+  }
+});
+// 重なり順
+$('frontBtn').onclick = ()=>{ if(selEl){ const z=+(selEl.style.zIndex||50); selEl.style.zIndex=z+1; commit(); } };
+$('backBtn').onclick  = ()=>{ if(selEl){ const z=+(selEl.style.zIndex||50); selEl.style.zIndex=Math.max(0,z-1); commit(); } };
+// 選択パーツのコピー
+$('copyEl').onclick = ()=>{
+  if(!selEl) return;
+  flushInput();
+  const clone = selEl.cloneNode(true);
+  // 編集用の付属物を除去
+  clone.querySelectorAll('.__handle,.__movehandle').forEach(n=>n.remove());
+  clone.classList.remove('__sel');
+  clone.removeAttribute('contenteditable');
+  // 少しずらして重ならないように配置
+  clone.style.left = ((parseFloat(clone.style.left)||0) + 18) + 'px';
+  clone.style.top  = ((parseFloat(clone.style.top)||0) + 18) + 'px';
+  selEl.parentNode.insertBefore(clone, selEl.nextSibling);
+  selectAny(clone);
+  buildThumbs();
+  commit();
+  status('パーツをコピーしました');
+};
+// 選択パーツの削除（種類を問わず削除）
+$('deleteEl').onclick = ()=>{
+  if(!selEl) return;
+  flushInput();
+  const el = selEl;
+  clearSelection();
+  el.remove();
+  buildThumbs();
+  commit();
+  status('選択パーツを削除しました');
+};
+
+/* ============================================================
+   挿入要素のドラッグ移動・リサイズ
+   ============================================================ */
+// 静的配置の要素は relative にして、子のハンドルを角に固定できるようにする
+function ensurePositioned(el){
+  if(fwin.getComputedStyle(el).position==='static'){
+    el.style.position='relative';
+    el.dataset.posrel='1';
+  }
+}
+function addHandles(el){
+  removeHandles();
+  if(!el) return;
+  ensurePositioned(el);
+  // 4隅＋4辺の8方向ハンドル（上下左右の辺からもリサイズ可能）
+  const corners = ['nw','n','ne','e','se','s','sw','w'];
+  corners.forEach(c=>{
+    const h = fdoc.createElement('div');
+    h.className = '__handle ' + c;
+    h.dataset.corner = c;
+    h.setAttribute('contenteditable','false');
+    el.appendChild(h);
+  });
+  // 移動グリップ（上部中央）— ここを掴むと文字編集を邪魔せず移動できる
+  const mh = fdoc.createElement('div');
+  mh.className = '__movehandle';
+  mh.setAttribute('contenteditable','false');
+  mh.title = 'ドラッグで移動';
+  mh.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" '
+    + 'stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/>'
+    + '<polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/>'
+    + '<polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/>'
+    + '<line x1="12" y1="2" x2="12" y2="22"/></svg>';
+  el.appendChild(mh);
+}
+function removeHandles(){ fdoc && fdoc.querySelectorAll('.__handle,.__movehandle').forEach(h=>h.remove()); }
+
+/* ============================================================
+   履歴（元に戻す／やり直し）
+   ============================================================ */
+// 編集用の付属物を取り除いたクリーンな状態を作る
+function stripArtifacts(root){
+  root.querySelectorAll('.__handle,.__movehandle').forEach(n=>n.remove());
+  root.querySelectorAll('[data-posrel]').forEach(n=>{
+    n.style.position=''; n.removeAttribute('data-posrel');
+    if(!n.getAttribute('style')) n.removeAttribute('style');
+  });
+  root.querySelectorAll('[contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));
+  root.querySelectorAll('.__sel').forEach(n=>n.classList.remove('__sel'));
+}
+function snapshot(){
+  const c = slidesEl.cloneNode(true);
+  stripArtifacts(c);
+  return c.innerHTML;
+}
+// 変化があれば履歴に積む（直前状態を undo スタックへ）
+function commit(){
+  if(!slidesEl) return;
+  const cur = snapshot();
+  if(lastState && lastState.html === cur) return;   // 変化なし
+  if(lastState) undoStack.push(lastState);
+  if(undoStack.length > 60) undoStack.shift();
+  redoStack.length = 0;
+  lastState = {html:cur, idx:current};
+  updateHistoryBtns();
+}
+// 入力中（contenteditable）の保留分を確定
+function flushInput(){ if(inputTimer){ clearTimeout(inputTimer); inputTimer=null; commit(); } }
+function onFrameInput(){
+  clearTimeout(inputTimer);
+  inputTimer = setTimeout(()=>{ inputTimer=null; commit(); }, 600);
+}
+function resetHistory(){
+  undoStack = []; redoStack = [];
+  clearTimeout(inputTimer); inputTimer = null;
+  lastState = {html:snapshot(), idx:current};
+  updateHistoryBtns();
+}
+function restoreState(state){
+  clearSelection();
+  slidesEl.innerHTML = state.html;
+  refreshSlides();
+  selectSlide(Math.min(state.idx, Math.max(0, slides.length-1)));
+}
+function doUndo(){
+  flushInput();
+  if(!undoStack.length) return;
+  redoStack.push(lastState);
+  lastState = undoStack.pop();
+  restoreState(lastState);
+  updateHistoryBtns();
+  status('元に戻しました');
+}
+function doRedo(){
+  if(!redoStack.length) return;
+  undoStack.push(lastState);
+  lastState = redoStack.pop();
+  restoreState(lastState);
+  updateHistoryBtns();
+  status('やり直しました');
+}
+function updateHistoryBtns(){
+  const u=$('undoBtn'), r=$('redoBtn');
+  if(u) u.disabled = !undoStack.length;
+  if(r) r.disabled = !redoStack.length;
+}
+$('undoBtn').onclick = doUndo;
+$('redoBtn').onclick = doRedo;
+
+// pointer によるドラッグ/リサイズ
+let drag=null;
+function onFramePointerDown(e){
+  const handle = e.target.closest('.__handle');
+  if(handle && selEl){
+    // iframe内座標（スライド原点基準）で計算 → ステージ縮尺に依存しない
+    const sr = slides[current].getBoundingClientRect();
+    const r  = selEl.getBoundingClientRect();
+    drag = {mode:'resize', corner:handle.dataset.corner||'se',
+      slideLeft:sr.left, slideTop:sr.top,
+      px0:e.clientX-sr.left, py0:e.clientY-sr.top,   // ドラッグ開始時のポインタ位置
+      startW:r.width, startH:r.height,
+      startStyleLeft:parseFloat(selEl.style.left)||0,
+      startStyleTop:parseFloat(selEl.style.top)||0};
+    e.preventDefault(); e.stopPropagation(); return;
+  }
+  // 移動グリップ → どんなパーツでもドラッグ移動
+  const mh = e.target.closest('.__movehandle');
+  if(mh && selEl){
+    const sr = slides[current].getBoundingClientRect();
+    drag = {mode:'move', slideLeft:sr.left, slideTop:sr.top,
+      l:parseFloat(selEl.style.left)||0, t:parseFloat(selEl.style.top)||0,
+      grabX:e.clientX-sr.left, grabY:e.clientY-sr.top};
+    e.preventDefault(); e.stopPropagation(); return;
+  }
+  // 挿入画像・図形は本体ドラッグでも移動可
+  const media = e.target.closest('.inserted-media');
+  if(media){
+    selectMedia(media);
+    const sr = slides[current].getBoundingClientRect();
+    drag = {mode:'move', slideLeft:sr.left, slideTop:sr.top,
+      l:parseFloat(selEl.style.left)||0, t:parseFloat(selEl.style.top)||0,
+      grabX:e.clientX-sr.left, grabY:e.clientY-sr.top};
+    e.preventDefault();
+  }
+}
+function onFramePointerMove(e){
+  if(!drag || !selEl) return;
+  const px = e.clientX - drag.slideLeft;   // スライド原点基準のポインタ位置
+  const py = e.clientY - drag.slideTop;
+  if(drag.mode==='move'){
+    selEl.style.left = (drag.l + (px-drag.grabX)) + 'px';
+    selEl.style.top  = (drag.t + (py-drag.grabY)) + 'px';
+    return;
+  }
+  // リサイズ（開始位置からの移動量で計算。辺ハンドルは1方向のみ変化）
+  const c = drag.corner;
+  const dx = px - drag.px0, dy = py - drag.py0;
+  let w=drag.startW, h=drag.startH;
+  let left=drag.startStyleLeft, top=drag.startStyleTop;
+  if(c.includes('e')) w = drag.startW + dx;
+  if(c.includes('s')) h = drag.startH + dy;
+  if(c.includes('w')){ w = drag.startW - dx; left = drag.startStyleLeft + dx; }
+  if(c.includes('n')){ h = drag.startH - dy; top  = drag.startStyleTop + dy; }
+  w = Math.max(20, w); h = Math.max(10, h);
+  selEl.style.width = w + 'px';
+  selEl.style.height = h + 'px';
+  if(c.includes('w')) selEl.style.left = left + 'px';   // 左辺は対辺を固定するため位置をずらす
+  if(c.includes('n')) selEl.style.top  = top  + 'px';   // 上辺も同様
+  $('selInfo').textContent = `幅 ${Math.round(w)} × 高さ ${Math.round(h)} px`;
+}
+function onFramePointerUp(){ const wasDrag=!!drag; drag=null; if(wasDrag){ buildThumbs(); commit(); } }
+
+/* ============================================================
+   テーマ切替
+   ============================================================ */
+$('themeSel').addEventListener('change', e=>{
+  const t = THEMES[e.target.value]; if(!t) return;
+  for(const [k,v] of Object.entries(t)) fdoc.documentElement.style.setProperty(k, v);
+  buildThumbs();
+  status('テーマを変更しました');
+});
+
+/* ============================================================
+   保存（HTMLダウンロード）
+   ============================================================ */
+$('saveBtn').onclick = ()=>{
+  const html = serializeDeck();
+  const blob = new Blob([html], {type:'text/html;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (deckTitle||'スライド').replace(/[\\/:*?"<>|]/g,'_') + '_編集済み.html';
+  a.click();
+  URL.revokeObjectURL(url);
+  status('HTMLを保存しました（ダウンロード）');
+};
+
+function serializeDeck(){
+  clearSelection();
+  // クリーンなクローンを作って加工
+  const clone = fdoc.documentElement.cloneNode(true);
+  // 編集用スタイル除去
+  const es = clone.querySelector('#__editorStyle'); if(es) es.remove();
+  // 編集属性・選択クラス・ハンドル除去
+  clone.querySelectorAll('[contenteditable]').forEach(n=>n.removeAttribute('contenteditable'));
+  clone.querySelectorAll('.__sel').forEach(n=>n.classList.remove('__sel'));
+  clone.querySelectorAll('.__handle,.__movehandle').forEach(n=>n.remove());
+  // ハンドル固定用に付けた position:relative を除去
+  clone.querySelectorAll('[data-posrel]').forEach(n=>{
+    n.style.position=''; n.removeAttribute('data-posrel');
+    if(!n.getAttribute('style')) n.removeAttribute('style');
+  });
+  // .slides の transform をリセット
+  const sl = clone.querySelector('#slideEmitter'); if(sl) sl.style.transform='';
+  // ページ番号を振り直し
+  const total = slides.length;
+  const pages = clone.querySelectorAll('.footer-page');
+  let idx=0;
+  clone.querySelectorAll('.slide .footer-page').forEach(p=>{
+    idx++; p.textContent = `${String(idx).padStart(2,'0')} / ${total}`;
+  });
+  // counter リセット
+  const c = clone.querySelector('#slideCounter'); if(c) c.textContent = `1 / ${total}`;
+  // 文字列化
+  let out = '<!DOCTYPE html>\n' + clone.outerHTML;
+  // インラインJSの totalSlides を実数に更新
+  out = out.replace(/const\s+totalSlides\s*=\s*\d+\s*;/, `const totalSlides = ${total};`);
+  return out;
+}
+
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* ============================================================
+   PDF出力（ブラウザ印刷）
+   ============================================================ */
+$('pdfBtn').onclick = ()=>{
+  clearSelection();
+  // 印刷用スタイルを一時注入
+  let ps = fdoc.getElementById('__printStyle');
+  if(!ps){ ps = fdoc.createElement('style'); ps.id='__printStyle'; fdoc.head.appendChild(ps); }
+  ps.textContent = `@media print{
+    @page{ size:1280px 720px; margin:0; }
+    body{ display:block !important; background:#fff !important; padding:0 !important; overflow:visible !important; }
+    .controls{ display:none !important; }
+    .slider-wrapper,.slider-container{ width:1280px !important; height:auto !important;
+      transform:none !important; box-shadow:none !important; border-radius:0 !important; }
+    .slides{ display:block !important; transform:none !important; }
+    .slide{ page-break-after:always; width:1280px !important; height:720px !important; min-width:0 !important; }
+  }`;
+  setTimeout(()=>{ fwin.focus(); fwin.print(); status('PDFは印刷ダイアログで「PDFに保存」を選択してください'); }, 100);
+};
+
+/* ============================================================
+   ツールバー有効/無効
+   ============================================================ */
+function enableUI(on){
+  ['saveBtn','pdfBtn','addBtn','dupBtn','delBtn','themeSel',
+   'shapeRect','shapeCircle','shapeLine','shapeArrow','iconBtn']
+   .forEach(id=>$(id).disabled = !on);
+  $('imgInput').closest('.filelabel').style.opacity = on?1:.5;
+  // pointer ハンドラ登録
+  if(on){
+    fdoc.addEventListener('pointerdown', onFramePointerDown, true);
+    fdoc.addEventListener('pointermove', onFramePointerMove, true);
+    fdoc.addEventListener('pointerup', onFramePointerUp, true);
+  }
+  updateToolbarState();
+}
+function updateToolbarState(){
+  const textIds = ['fsDown','fsUp','fsInput','boldBtn','italicBtn','underBtn','strikeBtn',
+    'colorInput','hlBtn','alignL','alignC','alignR','fontFamily'];
+  const isText = selType==='text';
+  textIds.forEach(id=>$(id).disabled = !isText);
+  const hasEl = !!selEl;
+  ['shapeColor','copyEl','frontBtn','backBtn','deleteEl'].forEach(id=>$(id).disabled = !hasEl);
+  if(isText && selEl) $('fsInput').value = Math.round(getFs(selEl));
+}
+
+/* ============================================================
+   ステージの縮尺（ウィンドウに合わせる）
+   ============================================================ */
+function scale(){
+  const pad=40;
+  const sw = stage.clientWidth-pad, sh = stage.clientHeight-pad;
+  return Math.min(sw/1280, sh/720, 1);
+}
+function fitStage(){
+  const s = scale();
+  frameWrap.style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', fitStage);
+new ResizeObserver(fitStage).observe(stage);
+fitStage();
+</script>
+</body>
+</html>
